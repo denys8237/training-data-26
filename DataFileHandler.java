@@ -1,56 +1,61 @@
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
-import java.io.FileReader;
-import java.io.FileWriter;
 import java.io.IOException;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * Клас DataFileHandler управляє роботою з файлами даних LocalDateTime.
+ * Клас DataFileHandler читає та записує файли зі значеннями Double (по одному в рядку, UTF-8).
  */
 public class DataFileHandler {
     /**
-     * Завантажує масив об'єктів LocalDateTime з файлу.
-     * 
+     * Завантажує масив значень Double з файлу.
+     * Порожні рядки пропускаються, початковий BOM прибирається.
+     *
      * @param filePath Шлях до файлу з даними.
-     * @return Масив об'єктів LocalDateTime.
+     * @return Масив об'єктів Double.
+     * @throws IOException якщо файл не прочитано або рядок не є числом (з номером рядка).
      */
-    public static LocalDateTime[] loadArrayFromFile(String filePath) {
-        DateTimeFormatter timeFormatter = DateTimeFormatter.ISO_DATE_TIME;
-        LocalDateTime[] temporaryArray = new LocalDateTime[1000];
-        int currentIndex = 0;
+    public static Double[] loadArrayFromFile(String filePath) throws IOException {
+        List<Double> loadedValues = new ArrayList<>();
+        int lineNumber = 0;
 
-        try (BufferedReader fileReader = new BufferedReader(new FileReader(filePath))) {
+        // try-with-resources закриває файл автоматично; кодування UTF-8 задано явно
+        try (BufferedReader fileReader = Files.newBufferedReader(Path.of(filePath), StandardCharsets.UTF_8)) {
             String currentLine;
             while ((currentLine = fileReader.readLine()) != null) {
-                // Видаляємо можливі невидимі символи та BOM
-                currentLine = currentLine.trim().replaceAll("^\\uFEFF", "");
-                if (!currentLine.isEmpty()) {
-                    LocalDateTime parsedDateTime = LocalDateTime.parse(currentLine, timeFormatter);
-                    temporaryArray[currentIndex++] = parsedDateTime;
+                lineNumber++;
+                // прибираємо BOM на початку і пробіли по краях
+                currentLine = currentLine.replaceAll("^\\uFEFF", "").trim();
+                if (currentLine.isEmpty()) {
+                    continue;
+                }
+                try {
+                    Double parsedValue = Double.valueOf(currentLine);
+                    loadedValues.add(parsedValue);
+                } catch (NumberFormatException formatException) {
+                    throw new IOException("Рядок " + lineNumber + " файлу " + filePath
+                            + " не є числом Double: '" + currentLine + "'", formatException);
                 }
             }
-        } catch (IOException ioException) {
-            throw new java.io.UncheckedIOException("Не вдалося прочитати " + filePath, ioException);
         }
 
-        LocalDateTime[] resultArray = new LocalDateTime[currentIndex];
-        System.arraycopy(temporaryArray, 0, resultArray, 0, currentIndex);
-
-        return resultArray;
+        return loadedValues.toArray(new Double[0]);
     }
 
     /**
-     * Зберігає масив об'єктів LocalDateTime у файл.
-     * 
-     * @param dateTimeArray Масив об'єктів LocalDateTime.
+     * Зберігає масив значень Double у файл (UTF-8), по одному значенню в рядку.
+     *
+     * @param valueArray Масив об'єктів Double.
      * @param filePath Шлях до файлу для збереження.
      */
-    public static void writeArrayToFile(LocalDateTime[] dateTimeArray, String filePath) {
-        try (BufferedWriter fileWriter = new BufferedWriter(new FileWriter(filePath))) {
-            for (LocalDateTime dateTimeElement : dateTimeArray) {
-                fileWriter.write(dateTimeElement.toString());
+    public static void writeArrayToFile(Double[] valueArray, String filePath) {
+        try (BufferedWriter fileWriter = Files.newBufferedWriter(Path.of(filePath), StandardCharsets.UTF_8)) {
+            for (Double valueElement : valueArray) {
+                fileWriter.write(valueElement.toString());
                 fileWriter.newLine();
             }
         } catch (IOException ioException) {
