@@ -1,10 +1,10 @@
 import java.util.Queue;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.PriorityQueue;
 
 /**
- * Клас BasicDataOperationsUsingQueue реалізує роботу з чергою PriorityQueue для Double.
+ * Клас BasicDataOperationsUsingQueue реалізує роботу з чергою PriorityQueue для Double
+ * з використанням лямбда-виразів і Stream API.
  *
  * <p>Основні функції класу:</p>
  * <ul>
@@ -42,8 +42,9 @@ public class BasicDataOperationsUsingQueue {
 
         // зберігаємо до файлу відсортовані значення з PriorityQueue (з повторами);
         // порядок обходу черги не є відсортованим, тому сортуємо копію її вмісту
-        Double[] sortedQueueValues = valueQueue.toArray(new Double[0]);
-        Arrays.sort(sortedQueueValues);
+        Double[] sortedQueueValues = valueQueue.stream()
+                .sorted()
+                .toArray(Double[]::new);
         DataFileHandler.writeArrayToFile(sortedQueueValues, BasicDataOperations.SORTED_FILE_PREFIX + ".queue.data");
 
         // Вилучення виконуємо після пошуку і запису файлу, щоб вони працювали з повним складом черги.
@@ -58,11 +59,11 @@ public class BasicDataOperationsUsingQueue {
         String operationName = "пошук елемента '" + valueToSearch + "' в PriorityQueue<Double>";
         long timeStart = System.nanoTime();
 
-        // PriorityQueue зберігає елементи як бінарну купу в масиві: кожен батьківський елемент
-        // не більший за своїх нащадків, але між «сусідніми» гілками порядку немає.
-        // Тому бінарний пошук неможливий, і contains() перебирає внутрішній масив від початку
-        // й порівнює кожен елемент через equals(), доки не знайде збіг. Це лінійний пошук, O(n).
-        boolean elementExists = this.valueQueue.contains(valueToSearch);
+        // PriorityQueue зберігає елементи як бінарну купу в масиві, тому бінарний пошук
+        // неможливий. anyMatch() перебирає елементи потоку, доки предикат не поверне true:
+        // це лінійний пошук, O(n), як і в методі contains().
+        boolean elementExists = valueQueue.stream()
+                .anyMatch(value -> value.equals(valueToSearch));
 
         PerformanceTracker.displayOperationTime(timeStart, operationName);
 
@@ -84,12 +85,15 @@ public class BasicDataOperationsUsingQueue {
 
         long timeStart = System.nanoTime();
 
-        // Collections.min() і Collections.max() обходять усі елементи черги ітератором
-        // і порівнюють їх через compareTo(), тому кожен виклик займає O(n).
-        // Найменший елемент купи завжди в корені (peek() за O(1)), а найбільший
-        // може бути в будь-якому листку купи.
-        Double minValue = Collections.min(valueQueue);
-        Double maxValue = Collections.max(valueQueue);
+        // min() і max() - термінальні операції: кожна обходить увесь потік і порівнює
+        // елементи через compareTo(), O(n). Результат - Optional<Double>;
+        // черга не порожня, тому значення є.
+        Double minValue = valueQueue.stream()
+                .min(Double::compareTo)
+                .orElseThrow();
+        Double maxValue = valueQueue.stream()
+                .max(Double::compareTo)
+                .orElseThrow();
 
         PerformanceTracker.displayOperationTime(timeStart, "визначення мiнiмального i максимального значення в PriorityQueue<Double>");
 

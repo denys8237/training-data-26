@@ -1,23 +1,22 @@
 import java.time.LocalDate;
-import java.util.AbstractMap;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 /**
- * Клас BasicDataOperationsUsingMap реалізує операції з колекціями типу Map для зберігання пар ключ-значення.
+ * Клас BasicDataOperationsUsingMap реалізує операції з колекціями типу Map для зберігання пар ключ-значення
+ * з використанням лямбда-виразів і Stream API.
  *
  * <p>Ключ - record {@link Wheat} з характеристиками пшениці озимої, значення - фермерське господарство.</p>
  *
  * <p>Операції, які виконуються для кожного типу Map:</p>
  * <ul>
  *   <li>пошук за ключем;</li>
- *   <li>пошук за значенням (сортування списку пар + binarySearch);</li>
+ *   <li>пошук за значенням (потік пар Map.Entry, filter() і findFirst(), результат - Optional);</li>
  *   <li>виведення пар ключ-значення на консоль до і після сортування;</li>
  *   <li>сортування за ключами;</li>
  *   <li>визначення найменшого й найбільшого ключа;</li>
@@ -32,12 +31,6 @@ public class BasicDataOperationsUsingMap {
 
     private static final String VALUE_TO_SEARCH_AND_DELETE = "Колосок";
     private static final String VALUE_TO_ADD = "Зерно";
-
-    /**
-     * Компаратор для сортування Map.Entry за значеннями String (назвою фермерського господарства).
-     * Використовує природний порядок рядків - String.compareTo().
-     */
-    private static final Comparator<Map.Entry<Wheat, String>> CUSTOM_COMPARATOR = Map.Entry.comparingByValue();
 
     private LinkedHashMap<Wheat, String> linkedHashMap;
     private TreeMap<Wheat, String> treeMap;
@@ -87,7 +80,8 @@ public class BasicDataOperationsUsingMap {
          * <p>Метод використовується:</p>
          * <ul>
          *   <li>TreeMap - для автоматичного впорядкування ключів;</li>
-         *   <li>Collections.sort() - для сортування списку ключів.</li>
+         *   <li>sorted(Map.Entry.comparingByKey()) - для сортування пар LinkedHashMap за ключами;</li>
+     *   <li>min() і max() потоку ключів - для пошуку найменшого й найбільшого ключа.</li>
          * </ul>
          *
          * <p>Метод узгоджений з equals(): compareTo() повертає 0 тоді й лише тоді,
@@ -188,17 +182,17 @@ public class BasicDataOperationsUsingMap {
         System.out.println("\n=== Пари ключ-значення в LinkedHashMap ===");
         long timeStart = System.nanoTime();
 
-        for (Map.Entry<Wheat, String> entry : linkedHashMap.entrySet()) {
-            System.out.println("  " + entry.getKey() + " -> " + entry.getValue());
-        }
+        // forEach() приймає Consumer<Map.Entry<Wheat, String>>: лямбда-вираз виводить кожну пару
+        linkedHashMap.entrySet().forEach(entry ->
+                System.out.println("  " + entry.getKey() + " -> " + entry.getValue()));
 
         PerformanceTracker.displayOperationTime(timeStart, "виведення пар ключ-значення в LinkedHashMap");
     }
 
     /**
      * Сортує LinkedHashMap за ключами.
-     * Використовує Collections.sort() з природним порядком Wheat (Wheat.compareTo())
-     * і перезаписує linkedHashMap новою LinkedHashMap, заповненою у відсортованому порядку.
+     * Потік пар сортується за природним порядком Wheat (Wheat.compareTo()) і збирається
+     * колектором Collectors.toMap() у нову LinkedHashMap, якою перезаписується linkedHashMap.
      *
      * <p>LinkedHashMap запам'ятовує порядок додавання, тому після сортування
      * пари виводяться в порядку ключів.</p>
@@ -206,18 +200,22 @@ public class BasicDataOperationsUsingMap {
     private void sortLinkedHashMap() {
         long timeStart = System.nanoTime();
 
-        // Створюємо список ключів і сортуємо за природним порядком Wheat
-        List<Wheat> sortedKeys = new ArrayList<>(linkedHashMap.keySet());
-        Collections.sort(sortedKeys);
-
-        // Створюємо нову LinkedHashMap і додаємо пари у порядку відсортованих ключів
-        LinkedHashMap<Wheat, String> sortedLinkedHashMap = new LinkedHashMap<>();
-        for (Wheat key : sortedKeys) {
-            sortedLinkedHashMap.put(key, linkedHashMap.get(key));
-        }
-
-        // Перезаписуємо оригінальну linkedHashMap
-        linkedHashMap = sortedLinkedHashMap;
+        // 1) entrySet().stream() - перетворюємо пари ключ-значення в потік
+        // 2) sorted(Map.Entry.comparingByKey()) - сортуємо за ключами: Wheat.compareTo()
+        // 3) collect(Collectors.toMap(...)) - збираємо відсортовані пари в нову LinkedHashMap:
+        //    - Map.Entry::getKey - екстрактор ключа
+        //    - Map.Entry::getValue - екстрактор значення
+        //    - (e1, e2) -> e1 - функція злиття для однакових ключів (береться перше значення)
+        //    - LinkedHashMap::new - конструктор Map, у яку збирається результат;
+        //      LinkedHashMap запам'ятовує порядок додавання, тобто порядок ключів
+        linkedHashMap = linkedHashMap.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .collect(Collectors.toMap(
+                        Map.Entry::getKey,
+                        Map.Entry::getValue,
+                        (e1, e2) -> e1,
+                        LinkedHashMap::new
+                ));
 
         PerformanceTracker.displayOperationTime(timeStart, "сортування LinkedHashMap за ключами");
 
@@ -246,28 +244,24 @@ public class BasicDataOperationsUsingMap {
 
     /**
      * Здійснює пошук елемента за значенням в LinkedHashMap.
-     * Сортує список Map.Entry за значеннями та використовує бінарний пошук.
+     * Перебирає потік пар Map.Entry до першої пари із заданим значенням.
      */
     void findByValueInLinkedHashMap() {
         long timeStart = System.nanoTime();
 
-        // Створюємо список пар та сортуємо його за значеннями
-        List<Map.Entry<Wheat, String>> entries = new ArrayList<>(linkedHashMap.entrySet());
-        Collections.sort(entries, CUSTOM_COMPARATOR);
+        // filter() залишає пари із заданим значенням, findFirst() повертає першу з них;
+        // результат - Optional: пари з таким значенням може не бути
+        Optional<Map.Entry<Wheat, String>> foundEntry = linkedHashMap.entrySet().stream()
+                .filter(entry -> VALUE_TO_SEARCH_AND_DELETE.equals(entry.getValue()))
+                .findFirst();
 
-        // Тимчасова пара для пошуку: ключ не потрібен, порівнюється лише значення
-        Map.Entry<Wheat, String> searchEntry = new AbstractMap.SimpleEntry<>(null, VALUE_TO_SEARCH_AND_DELETE);
+        PerformanceTracker.displayOperationTime(timeStart, "пошук за значенням в LinkedHashMap");
 
-        int position = Collections.binarySearch(entries, searchEntry, CUSTOM_COMPARATOR);
-
-        PerformanceTracker.displayOperationTime(timeStart, "бінарний пошук за значенням в LinkedHashMap");
-
-        if (position >= 0) {
-            Map.Entry<Wheat, String> foundEntry = entries.get(position);
-            System.out.println("Господарство '" + VALUE_TO_SEARCH_AND_DELETE + "' знайдено. Пшениця: " + foundEntry.getKey());
-        } else {
-            System.out.println("Господарство '" + VALUE_TO_SEARCH_AND_DELETE + "' відсутнє в LinkedHashMap.");
-        }
+        foundEntry.ifPresentOrElse(
+                entry -> System.out.println("Господарство '" + VALUE_TO_SEARCH_AND_DELETE
+                        + "' знайдено. Пшениця: " + entry.getKey()),
+                () -> System.out.println("Господарство '" + VALUE_TO_SEARCH_AND_DELETE
+                        + "' відсутнє в LinkedHashMap."));
     }
 
     /**
@@ -290,9 +284,10 @@ public class BasicDataOperationsUsingMap {
             minKey = linkedHashMap.firstEntry().getKey();
             maxKey = linkedHashMap.lastEntry().getKey();
         } else {
-            // Порядок додавання не пов'язаний з compareTo() - потрібен перебір
-            minKey = Collections.min(linkedHashMap.keySet());
-            maxKey = Collections.max(linkedHashMap.keySet());
+            // Порядок додавання не пов'язаний з compareTo() - потрібен перебір потоку ключів;
+            // min() і max() повертають Optional<Wheat>, Map не порожня, тому значення є
+            minKey = linkedHashMap.keySet().stream().min(Wheat::compareTo).orElseThrow();
+            maxKey = linkedHashMap.keySet().stream().max(Wheat::compareTo).orElseThrow();
         }
 
         PerformanceTracker.displayOperationTime(timeStart, "визначення найменшого й найбільшого ключа в LinkedHashMap");
@@ -340,16 +335,14 @@ public class BasicDataOperationsUsingMap {
     void removeByValueFromLinkedHashMap() {
         long timeStart = System.nanoTime();
 
-        List<Wheat> keysToRemove = new ArrayList<>();
-        for (Map.Entry<Wheat, String> entry : linkedHashMap.entrySet()) {
-            if (VALUE_TO_SEARCH_AND_DELETE.equals(entry.getValue())) {
-                keysToRemove.add(entry.getKey());
-            }
-        }
-
-        for (Wheat key : keysToRemove) {
-            linkedHashMap.remove(key);
-        }
+        // спочатку збираємо ключі пар із заданим значенням у список,
+        // потім видаляємо їх: змінювати Map під час обходу її потоку не можна
+        List<Wheat> keysToRemove = linkedHashMap.entrySet().stream()
+                .filter(entry -> VALUE_TO_SEARCH_AND_DELETE.equals(entry.getValue()))
+                .map(Map.Entry::getKey)
+                .toList();
+        // linkedHashMap::remove - посилання на метод конкретного об'єкта: key -> linkedHashMap.remove(key)
+        keysToRemove.forEach(linkedHashMap::remove);
 
         PerformanceTracker.displayOperationTime(timeStart, "видалення за значенням з LinkedHashMap");
 
@@ -366,9 +359,9 @@ public class BasicDataOperationsUsingMap {
         System.out.println("\n=== Пари ключ-значення в TreeMap ===");
         long timeStart = System.nanoTime();
 
-        for (Map.Entry<Wheat, String> entry : treeMap.entrySet()) {
-            System.out.println("  " + entry.getKey() + " -> " + entry.getValue());
-        }
+        // forEach() приймає Consumer<Map.Entry<Wheat, String>>: лямбда-вираз виводить кожну пару
+        treeMap.entrySet().forEach(entry ->
+                System.out.println("  " + entry.getKey() + " -> " + entry.getValue()));
 
         PerformanceTracker.displayOperationTime(timeStart, "виведення пар ключ-значення в TreeMap");
     }
@@ -394,26 +387,24 @@ public class BasicDataOperationsUsingMap {
 
     /**
      * Здійснює пошук елемента за значенням в TreeMap.
-     * Сортує список Map.Entry за значеннями та використовує бінарний пошук.
+     * Перебирає потік пар Map.Entry до першої пари із заданим значенням.
      */
     void findByValueInTreeMap() {
         long timeStart = System.nanoTime();
 
-        List<Map.Entry<Wheat, String>> entries = new ArrayList<>(treeMap.entrySet());
-        Collections.sort(entries, CUSTOM_COMPARATOR);
+        // filter() залишає пари із заданим значенням, findFirst() повертає першу з них;
+        // результат - Optional: пари з таким значенням може не бути
+        Optional<Map.Entry<Wheat, String>> foundEntry = treeMap.entrySet().stream()
+                .filter(entry -> VALUE_TO_SEARCH_AND_DELETE.equals(entry.getValue()))
+                .findFirst();
 
-        Map.Entry<Wheat, String> searchEntry = new AbstractMap.SimpleEntry<>(null, VALUE_TO_SEARCH_AND_DELETE);
+        PerformanceTracker.displayOperationTime(timeStart, "пошук за значенням в TreeMap");
 
-        int position = Collections.binarySearch(entries, searchEntry, CUSTOM_COMPARATOR);
-
-        PerformanceTracker.displayOperationTime(timeStart, "бінарний пошук за значенням в TreeMap");
-
-        if (position >= 0) {
-            Map.Entry<Wheat, String> foundEntry = entries.get(position);
-            System.out.println("Господарство '" + VALUE_TO_SEARCH_AND_DELETE + "' знайдено. Пшениця: " + foundEntry.getKey());
-        } else {
-            System.out.println("Господарство '" + VALUE_TO_SEARCH_AND_DELETE + "' відсутнє в TreeMap.");
-        }
+        foundEntry.ifPresentOrElse(
+                entry -> System.out.println("Господарство '" + VALUE_TO_SEARCH_AND_DELETE
+                        + "' знайдено. Пшениця: " + entry.getKey()),
+                () -> System.out.println("Господарство '" + VALUE_TO_SEARCH_AND_DELETE
+                        + "' відсутнє в TreeMap."));
     }
 
     /**
@@ -473,16 +464,14 @@ public class BasicDataOperationsUsingMap {
     void removeByValueFromTreeMap() {
         long timeStart = System.nanoTime();
 
-        List<Wheat> keysToRemove = new ArrayList<>();
-        for (Map.Entry<Wheat, String> entry : treeMap.entrySet()) {
-            if (VALUE_TO_SEARCH_AND_DELETE.equals(entry.getValue())) {
-                keysToRemove.add(entry.getKey());
-            }
-        }
-
-        for (Wheat key : keysToRemove) {
-            treeMap.remove(key);
-        }
+        // спочатку збираємо ключі пар із заданим значенням у список,
+        // потім видаляємо їх: змінювати Map під час обходу її потоку не можна
+        List<Wheat> keysToRemove = treeMap.entrySet().stream()
+                .filter(entry -> VALUE_TO_SEARCH_AND_DELETE.equals(entry.getValue()))
+                .map(Map.Entry::getKey)
+                .toList();
+        // treeMap::remove - посилання на метод конкретного об'єкта: key -> treeMap.remove(key)
+        keysToRemove.forEach(treeMap::remove);
 
         PerformanceTracker.displayOperationTime(timeStart, "видалення за значенням з TreeMap");
 

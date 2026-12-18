@@ -4,11 +4,12 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Arrays;
+import java.util.stream.Collectors;
 
 /**
- * Клас DataFileHandler читає та записує файли зі значеннями Double (по одному в рядку, UTF-8).
+ * Клас DataFileHandler читає та записує файли зі значеннями Double (по одному в рядку, UTF-8)
+ * з використанням лямбда-виразів і Stream API.
  */
 public class DataFileHandler {
     /**
@@ -17,33 +18,26 @@ public class DataFileHandler {
      *
      * @param filePath Шлях до файлу з даними.
      * @return Масив об'єктів Double.
-     * @throws IOException якщо файл не прочитано або рядок не є числом (з номером рядка).
+     * @throws IOException якщо файл не прочитано або рядок не є числом.
      */
     public static Double[] loadArrayFromFile(String filePath) throws IOException {
-        List<Double> loadedValues = new ArrayList<>();
-        int lineNumber = 0;
-
         // try-with-resources закриває файл автоматично; кодування UTF-8 задано явно
         try (BufferedReader fileReader = Files.newBufferedReader(Path.of(filePath), StandardCharsets.UTF_8)) {
-            String currentLine;
-            while ((currentLine = fileReader.readLine()) != null) {
-                lineNumber++;
-                // прибираємо BOM на початку і пробіли по краях
-                currentLine = currentLine.replaceAll("^\\uFEFF", "").trim();
-                if (currentLine.isEmpty()) {
-                    continue;
-                }
-                try {
-                    Double parsedValue = Double.valueOf(currentLine);
-                    loadedValues.add(parsedValue);
-                } catch (NumberFormatException formatException) {
-                    throw new IOException("Рядок " + lineNumber + " файлу " + filePath
-                            + " не є числом Double: '" + currentLine + "'", formatException);
-                }
-            }
+            // lines() - джерело: потік рядків файлу; toArray() - термінальна операція
+            return fileReader.lines()
+                    // прибираємо BOM на початку і пробіли по краях
+                    .map(currentLine -> currentLine.replaceAll("^\\uFEFF", "").trim())
+                    // пропускаємо порожні рядки
+                    .filter(currentLine -> !currentLine.isEmpty())
+                    // перетворюємо рядок на Double: посилання на статичний метод Double.valueOf(String)
+                    .map(Double::valueOf)
+                    // збираємо елементи потоку в масив: посилання на конструктор масиву Double[]
+                    .toArray(Double[]::new);
+        } catch (RuntimeException exception) {
+            // лямбда-вираз не може кинути IOException, тому помилку формату (NumberFormatException)
+            // перетворюємо на IOException зі зрозумілим повідомленням
+            throw new IOException("Некоректні дані у файлі " + filePath, exception);
         }
-
-        return loadedValues.toArray(new Double[0]);
     }
 
     /**
@@ -54,8 +48,15 @@ public class DataFileHandler {
      */
     public static void writeArrayToFile(Double[] valueArray, String filePath) {
         try (BufferedWriter fileWriter = Files.newBufferedWriter(Path.of(filePath), StandardCharsets.UTF_8)) {
-            for (Double valueElement : valueArray) {
-                fileWriter.write(valueElement.toString());
+            // перетворюємо кожне значення на рядок і з'єднуємо рядки розділювачем рядків ОС;
+            // String::valueOf, бо Double::toString неоднозначне (є і статичний toString(double))
+            String content = Arrays.stream(valueArray)
+                    .map(String::valueOf)
+                    .collect(Collectors.joining(System.lineSeparator()));
+
+            fileWriter.write(content);
+            // для порожнього масиву файл лишається порожнім
+            if (valueArray.length > 0) {
                 fileWriter.newLine();
             }
         } catch (IOException ioException) {

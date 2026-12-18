@@ -1,10 +1,10 @@
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * Клас BasicDataOperationsUsingSet реалізує операції з множиною TreeSet для Double.
+ * Клас BasicDataOperationsUsingSet реалізує операції з множиною TreeSet для Double
+ * з використанням лямбда-виразів і Stream API.
  *
  * <p>Методи класу:</p>
  * <ul>
@@ -44,8 +44,9 @@ public class BasicDataOperationsUsingSet {
         analyzeDuplicates();
 
         // зберігаємо до файлу відсортовані унікальні значення з TreeSet (без повторів)
-        Double[] sortedSetValues = valueSet.toArray(new Double[0]);
-        Arrays.sort(sortedSetValues);
+        Double[] sortedSetValues = valueSet.stream()
+                .sorted()
+                .toArray(Double[]::new);
         DataFileHandler.writeArrayToFile(sortedSetValues, BasicDataOperations.SORTED_FILE_PREFIX + ".set.data");
     }
 
@@ -57,9 +58,10 @@ public class BasicDataOperationsUsingSet {
         String operationName = "пошук елемента '" + valueToSearch + "' в TreeSet<Double>";
         long timeStart = System.nanoTime();
 
-        // TreeSet.contains() спускається деревом від кореня, порівнюючи через compareTo():
-        // менше - ліворуч, більше - праворуч. Дерево збалансоване, тому це O(log n).
-        boolean elementExists = this.valueSet.contains(valueToSearch);
+        // anyMatch() перебирає елементи потоку, доки предикат не поверне true: це лінійний
+        // пошук, O(n). Метод contains() знайшов би елемент TreeSet спуском деревом за O(log n).
+        boolean elementExists = valueSet.stream()
+                .anyMatch(value -> value.equals(valueToSearch));
 
         PerformanceTracker.displayOperationTime(timeStart, operationName);
 
@@ -81,12 +83,16 @@ public class BasicDataOperationsUsingSet {
 
         long timeStart = System.nanoTime();
 
-        // Collections.min() і Collections.max() обходять усю множину ітератором
-        // і порівнюють елементи через compareTo(); кожен виклик O(n).
-        // (У TreeSet для цього є first()/last() за O(log n), але за завданням
-        // використовуємо однакові методи для всіх колекцій.)
-        Double minValue = Collections.min(valueSet);
-        Double maxValue = Collections.max(valueSet);
+        // min() і max() - термінальні операції: кожна обходить увесь потік і порівнює
+        // елементи через compareTo(), O(n). (У TreeSet є first()/last() за O(log n),
+        // але за завданням використовуємо однаковий код для всіх колекцій.)
+        // Результат - Optional<Double>; множина не порожня, тому значення є.
+        Double minValue = valueSet.stream()
+                .min(Double::compareTo)
+                .orElseThrow();
+        Double maxValue = valueSet.stream()
+                .max(Double::compareTo)
+                .orElseThrow();
 
         PerformanceTracker.displayOperationTime(timeStart, "визначення мiнiмального i максимального значення в TreeSet<Double>");
 
