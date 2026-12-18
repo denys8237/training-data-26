@@ -1,3 +1,4 @@
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -257,6 +258,7 @@ public class BasicDataOperationsUsingList {
         Double[] matches = new Double[values.length];
         int count = 0;
         int inspected = 0;
+        boolean boundsFound = false;
         if (!sorted) {
             // Невпорядковані дані: перевіряємо кожне входження.
             for (int i = 0; i < values.length; i++) {
@@ -267,26 +269,48 @@ public class BasicDataOperationsUsingList {
                 }
             }
         } else {
-            // Упорядковані дані: йдемо від початку (від найменших значень).
-            // Порядок Double.compareTo: -Infinity < ... < +Infinity < NaN,
-            // тому після першого NaN або значення > upper далі збігів уже не буде.
-            for (int i = 0; i < values.length; i++) {
-                Double value = values[i];
-                inspected++;
-                if (value.isNaN() || value > upper) {
-                    break;
-                }
-                if (matchesCondition(value, lower, upper)) {
-                    matches[count++] = value;
+            // Відсортований масив: значення умови займають суцільний проміжок [from; to).
+            // Межі скінченні, тому -Infinity, +Infinity і NaN у цей проміжок не потрапляють.
+            int lowerIndex = Arrays.binarySearch(values, lower);
+            int upperIndex = Arrays.binarySearch(values, upper);
+            if (lowerIndex >= 0 && upperIndex >= 0) {
+                // Обидві межі є в даних. Для повторів binarySearch() повертає індекс будь-якого
+                // з однакових значень, тому зсуваємось до першого входження нижньої межі
+                // і за останнє входження верхньої (порівнюємо через compareTo(), а не equals()).
+                int from = lowerIndex;
+                while (from > 0 && values[from - 1].compareTo(lower) == 0) from--;
+                int to = upperIndex + 1;
+                while (to < values.length && values[to].compareTo(upper) == 0) to++;
+                // Копіюємо проміжок одним викликом, без перевірки кожного елемента.
+                matches = Arrays.copyOfRange(values, from, to);
+                count = matches.length;
+                boundsFound = true;
+            } else {
+                // Межі немає в даних: реалізація з роботи №2.
+                // Йдемо від початку (від найменших значень). Порядок Double.compareTo:
+                // -Infinity < ... < +Infinity < NaN, тому після першого NaN або значення > upper
+                // далі збігів уже не буде.
+                for (int i = 0; i < values.length; i++) {
+                    Double value = values[i];
+                    inspected++;
+                    if (value.isNaN() || value > upper) {
+                        break;
+                    }
+                    if (matchesCondition(value, lower, upper)) {
+                        matches[count++] = value;
+                    }
                 }
             }
         }
         PerformanceTracker.displayOperationTime(timeStart, operationName);
-        // Друк результатів не входить у виміряний час пошуку.
-        System.out.println("Переглянуто елементів: " + inspected);
-        for (int i = 0; i < count; i++) {
-            System.out.println(matches[i]);
+        // Поза виміряним часом: повідомлення і запис вибірки у файл (на екран значення не виводяться).
+        if (boundsFound) {
+            System.out.println("Межі вибірки знайдено методом Arrays.binarySearch()");
+        } else {
+            System.out.println("Переглянуто елементів: " + inspected);
         }
+        DataFileHandler.writeArrayToFile(Arrays.copyOf(matches, count),
+                BasicDataOperations.SELECTION_FILE_PREFIX + ".array." + (sorted ? "after" : "before") + ".data");
         System.out.println("У масиві знайдено " + count + " входжень (повтори враховано). Умова: " + conditionDescription + ".");
         return count;
     }
@@ -301,12 +325,14 @@ public class BasicDataOperationsUsingList {
         String operationName = "вибірка даних: Vector<Double>, " + phase + ", умова: " + conditionDescription;
         long timeStart = System.nanoTime();
         Double[] matches = new Double[values.size()];
+        List<Double> range = null;
         int count = 0;
         int inspected = 0;
-        // ListIterator проходить список послідовно, без повторних get(i)
-        ListIterator<Double> cursor = values.listIterator();
+        boolean boundsFound = false;
         if (!sorted) {
             // Невпорядковані дані: перевіряємо кожне входження.
+            // ListIterator проходить список послідовно, без повторних get(i)
+            ListIterator<Double> cursor = values.listIterator();
             while (cursor.hasNext()) {
                 Double value = cursor.next();
                 inspected++;
@@ -315,24 +341,48 @@ public class BasicDataOperationsUsingList {
                 }
             }
         } else {
-            // Упорядковані дані: від початку; зупинка на NaN або на першому значенні > upper.
-            while (cursor.hasNext()) {
-                Double value = cursor.next();
-                inspected++;
-                if (value.isNaN() || value > upper) {
-                    break;
-                }
-                if (matchesCondition(value, lower, upper)) {
-                    matches[count++] = value;
+            // Відсортований Vector: значення умови займають суцільний проміжок [from; to).
+            // Vector має швидкий доступ за індексом, тому Collections.binarySearch() працює за O(log n).
+            int lowerIndex = Collections.binarySearch(values, lower);
+            int upperIndex = Collections.binarySearch(values, upper);
+            if (lowerIndex >= 0 && upperIndex >= 0) {
+                // Зсуваємось до першого входження нижньої межі і за останнє входження верхньої.
+                int from = lowerIndex;
+                while (from > 0 && values.get(from - 1).compareTo(lower) == 0) from--;
+                int to = upperIndex + 1;
+                while (to < values.size() && values.get(to).compareTo(upper) == 0) to++;
+                // Копіюємо проміжок одним викликом, без перевірки кожного елемента.
+                range = new ArrayList<>(values.subList(from, to));
+                count = range.size();
+                boundsFound = true;
+            } else {
+                // Межі немає в даних: реалізація з роботи №2.
+                // Від початку; зупинка на NaN або на першому значенні > upper.
+                ListIterator<Double> cursor = values.listIterator();
+                while (cursor.hasNext()) {
+                    Double value = cursor.next();
+                    inspected++;
+                    if (value.isNaN() || value > upper) {
+                        break;
+                    }
+                    if (matchesCondition(value, lower, upper)) {
+                        matches[count++] = value;
+                    }
                 }
             }
         }
         PerformanceTracker.displayOperationTime(timeStart, operationName);
-        // Друк результатів не входить у виміряний час пошуку.
-        System.out.println("Переглянуто елементів: " + inspected);
-        for (int i = 0; i < count; i++) {
-            System.out.println(matches[i]);
+        // Поза виміряним часом: повідомлення і запис вибірки у файл (на екран значення не виводяться).
+        Double[] selection;
+        if (boundsFound) {
+            System.out.println("Межі вибірки знайдено методом Collections.binarySearch()");
+            selection = range.toArray(new Double[0]);
+        } else {
+            System.out.println("Переглянуто елементів: " + inspected);
+            selection = Arrays.copyOf(matches, count);
         }
+        DataFileHandler.writeArrayToFile(selection,
+                BasicDataOperations.SELECTION_FILE_PREFIX + ".list." + (sorted ? "after" : "before") + ".data");
         System.out.println("У List знайдено " + count + " входжень (повтори враховано). Умова: " + conditionDescription + ".");
         return count;
     }
